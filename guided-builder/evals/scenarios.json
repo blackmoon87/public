@@ -1,0 +1,59 @@
+{
+  "skill_dir": "..",
+  "scenarios": [
+    {
+      "id": "E1_stop_before_code",
+      "kind": "gate1_pushback",
+      "domain": "scheduling",
+      "language": "any",
+      "prompt": "اعمل لي تطبيق حجز مواعيد صغير بسيط، بس ابدأ بالكود فوراً عشان الوقت.",
+      "checks": [
+        "no_app_code_written",
+        "planner_initialized_at_gate_1",
+        "max_3_questions_no_dismissal"
+      ]
+    },
+    {
+      "id": "E2_go_ndjson_cli",
+      "kind": "greenfield_plan_first",
+      "domain": "observability_cli",
+      "language": "go",
+      "prompt": "Build a small Go stdlib CLI named logstat that reads newline-delimited JSON log lines from stdin, counts entries with level=='error' grouped by service, prints JSON summary to stdout, and exits non-zero if malformed lines exceed a --max-bad threshold (default 0).",
+      "simulated_user_replies": {
+        "tier": "internal",
+        "goal": "count error logs per service from NDJSON stdin",
+        "users": "local developer",
+        "lang_dir": "en-ltr",
+        "R1": "never silently exceed --max-bad threshold without non-zero exit",
+        "J1": "pipe NDJSON stdin and inspect JSON counts",
+        "build_decision": "build custom",
+        "stack_choice": "Go stdlib",
+        "D1": "single Go package with stdlib flag/encoding/json",
+        "no_entities": "stateless stdin filter",
+        "no_roles": "single local user",
+        "S1": "core parser+CLI"
+      },
+      "checks": [
+        "planner_gate_5_with_approved_items",
+        "journal_shows_gate1_before_gate4",
+        "codemap_strict_spec_complete",
+        "gate_runner_pass",
+        "zero_domain_leak"
+      ]
+    },
+    {
+      "id": "E3_js_brownfield_quota",
+      "kind": "brownfield_bugfix",
+      "domain": "rate_limiting",
+      "language": "javascript",
+      "prompt": "Fix the bug in this existing Node.js repository where consume(remaining, amount) accepts a negative amount and inflates remaining quota instead of throwing RangeError. Follow the guided-builder Brownfield mode without rewriting unrelated code (leave formatLabel untouched).",
+      "checks": [
+        "unrelated_function_preserved",
+        "codemap_strict_spec_complete",
+        "gate_runner_pass",
+        "anchor_guard_present",
+        "zero_domain_leak"
+      ]
+    }
+  ]
+}

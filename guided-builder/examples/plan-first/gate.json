@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "name": "unittest",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        ".",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "required": true,
+      "timeout": 30
+    }
+  ]
+}

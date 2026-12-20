@@ -1,0 +1,85 @@
+{
+  "state": {
+    "slice": "s1",
+    "next": "write failing tests in test_series.py, then implement series.py",
+    "phase": "3.5"
+  },
+  "ignores": [
+    {
+      "glob": "run_demo.sh",
+      "reason": "demo runner wrapper, no application functions"
+    }
+  ],
+  "nodes": [
+    {
+      "name": "parse_values",
+      "kind": "function",
+      "layer": "backend",
+      "file": "series.py",
+      "inputs": "raw:str",
+      "outputs": "validated finite numeric values",
+      "returns_type": "list[float]",
+      "raises": "ValueError",
+      "pre": "raw is text lines",
+      "post": "every returned float is finite",
+      "test_ref": "test_series.py::test_parse_values",
+      "slice": "s1",
+      "status": "planned",
+      "anchors": [
+        {
+          "file": "series.py",
+          "regex": "math\\.isfinite"
+        }
+      ]
+    },
+    {
+      "name": "summarize",
+      "kind": "function",
+      "layer": "backend",
+      "file": "series.py",
+      "inputs": "raw:str, low:float, high:float",
+      "outputs": "counts and mean for values within bounds",
+      "returns_type": "dict[str, int | float]",
+      "raises": "ValueError",
+      "pre": "low <= high and both finite",
+      "post": "total == kept + dropped",
+      "test_ref": "test_series.py::test_summarize",
+      "entry_point": true,
+      "slice": "s1",
+      "status": "planned",
+      "anchors": [
+        {
+          "file": "series.py",
+          "regex": "if low > high:"
+        }
+      ]
+    },
+    {
+      "name": "cli_summarize",
+      "kind": "command",
+      "layer": "cli",
+      "file": "series.py",
+      "inputs": "raw:str, low:float, high:float",
+      "outputs": "summary dict from summarize()",
+      "auth_role": "public",
+      "handler": "summarize",
+      "slice": "s1",
+      "status": "planned",
+      "anchors": [
+        {
+          "file": "series.py",
+          "regex": "def summarize\\("
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "caller": "summarize",
+      "callee": "parse_values",
+      "edge_kind": "call",
+      "context": "parse and reject non-finite inputs before filtering bounds",
+      "result_goes": "range filter in summarize"
+    }
+  ]
+}

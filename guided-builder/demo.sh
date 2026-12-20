@@ -2,7 +2,7 @@
 # Demo: build the code map for sample/ (as at planning), query it, check it,
 # then introduce a mismatch and watch the checker catch it.
 set -e; cd "$(dirname "$0")"
-DB=$(mktemp -u /tmp/codemap-demo-XXXX.db); trap 'rm -f "$DB"' EXIT
+DB=$(mktemp -u /tmp/codemap-demo-XXXX.db); trap 'rm -f "$DB" "$DB-wal" "$DB-shm"' EXIT
 M="python3 codemap.py"
 $M init --db "$DB"
 $M add-file --db "$DB" --path store.py --kind controller
