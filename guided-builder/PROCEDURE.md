@@ -91,7 +91,11 @@ The agent builds and maintains this map itself, in whatever language
 the project uses — it knows its own functions, callers and chains, so
 no language instruction is needed or given. A helper tool
 (`codemap.py`: init / add-file / add-node / add-function /
-add-external / add-call / who-calls / chain / impact) is provided;
+add-external / add-call / import / who-calls / chain / impact) is provided;
+`import --file map.json` registers a whole batch (files, nodes,
+functions, external references, calls) in one validated transaction
+with full rollback on error — same information, batched registration,
+so scale never forces the agent to skip the map;
 its schema and CLI are language-neutral. Its `check` scanner is
 optional audit only: useful where an adapter exists, never required
 for the procedure to work in any language.

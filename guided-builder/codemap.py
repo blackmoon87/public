@@ -24,6 +24,10 @@ Stdlib only. Usage:
                            --notes "expected: charge succeeds or raises PaymentError"
   codemap.py add-call      --db map.db --caller checkout_page --callee place_order \
                            --context "frontend calls backend for order result" --result-goes "confirmation page"
+  codemap.py import        --db map.db --file map.json   # batch: files/nodes/functions/external/calls
+                           # in ONE transaction; validated first, full rollback on any error.
+                           # Same information as the add-* commands (callers/chains,
+                           # inputs/outputs) — only the registration is batched, for scale.
   codemap.py who-calls     --db map.db place_order
   codemap.py chain         --db map.db checkout_page [--depth 6]
   codemap.py impact        --db map.db save_order      # everything affected if it changes
@@ -33,7 +37,7 @@ The schema and CLI are language-neutral. `check` ships scanner adapters
 for Python (AST) and Rust (fn/brace scan); other languages get their own
 adapter feeding the same map — the map itself does not change.
 """
-import argparse, ast, os, re, sqlite3, sys
+import argparse, ast, json, os, re, sqlite3, sys
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(
@@ -120,6 +124,112 @@ def cmd_add_call(a):
     con.execute("INSERT OR IGNORE INTO calls(caller_id,callee_id,context,result_goes) VALUES(?,?,?,?)",
                 (node_id(con, a.caller), node_id(con, a.callee), a.context, a.result_goes))
     con.commit(); print(f"call: {a.caller} -> {a.callee}")
+
+def _s(value, where):
+    """A string field; a list of strings (e.g. inputs) joins with ', '."""
+    if value is None: return ""
+    if isinstance(value, list):
+        if not all(isinstance(x, str) for x in value):
+            sys.exit(f"import error: {where} must be a string or list of strings")
+        return ", ".join(value)
+    if not isinstance(value, str):
+        sys.exit(f"import error: {where} must be a string")
+    return value
+
+def cmd_import(a):
+    """Batch registration (Ahmed, 2026-12-20): one JSON file with
+    files / nodes / functions / external (references) / calls, inserted
+    in ONE SQLite transaction. Everything is validated before any
+    insert; any error rolls the whole batch back — the map is never
+    left half-registered. Same schema, same information as add-*:
+    every node's inputs/outputs and every caller->callee edge (so
+    father/grandfather chains stay queryable). Only the registration
+    is batched, which is what makes large projects practical."""
+    try:
+        data = json.load(open(a.file, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        sys.exit(f"import error: cannot read {a.file}: {e}")
+    if not isinstance(data, dict):
+        sys.exit("import error: top level must be a JSON object")
+    unknown = set(data) - {"files", "nodes", "functions", "external", "references", "calls"}
+    if unknown:
+        sys.exit(f"import error: unknown section(s): {', '.join(sorted(unknown))}")
+    def section(name):
+        v = data.get(name, [])
+        if not isinstance(v, list) or not all(isinstance(x, dict) for x in v):
+            sys.exit(f"import error: '{name}' must be a list of objects")
+        return v
+    # ---- validate & normalize everything before touching the DB ----
+    files = []
+    for i, f in enumerate(section("files")):
+        path = _s(f.get("path"), f"files[{i}].path")
+        if not path: sys.exit(f"import error: files[{i}] missing 'path'")
+        files.append((path, _s(f.get("kind"), f"files[{i}].kind") or "code"))
+    nodes = []
+    def add_node(raw, where, kind_default, layer_default):
+        name = _s(raw.get("name"), f"{where}.name")
+        if not name: sys.exit(f"import error: {where} missing 'name'")
+        nodes.append({
+            "name": name,
+            "kind": _s(raw.get("kind"), f"{where}.kind") or kind_default,
+            "layer": _s(raw.get("layer"), f"{where}.layer") or layer_default,
+            "file": _s(raw.get("file"), f"{where}.file"),
+            "class_name": _s(raw.get("class_name", raw.get("class")), f"{where}.class"),
+            "library": _s(raw.get("library"), f"{where}.library"),
+            "inputs": _s(raw.get("inputs"), f"{where}.inputs"),
+            "outputs": _s(raw.get("outputs"), f"{where}.outputs"),
+            "notes": _s(raw.get("notes"), f"{where}.notes")})
+    for i, n in enumerate(section("nodes")): add_node(n, f"nodes[{i}]", "function", "backend")
+    for i, n in enumerate(section("functions")): add_node(n, f"functions[{i}]", "function", "backend")
+    for sec in ("external", "references"):
+        for i, n in enumerate(section(sec)):
+            if not _s(n.get("library"), f"{sec}[{i}].library"):
+                sys.exit(f"import error: {sec}[{i}] missing 'library'")
+            add_node(n, f"{sec}[{i}]", "external", "external")
+            nodes[-1]["kind"] = nodes[-1]["layer"] = "external"
+    names = [n["name"] for n in nodes]
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes: sys.exit(f"import error: duplicate node name(s) in batch: {', '.join(dupes)}")
+    calls = []
+    for i, c in enumerate(section("calls")):
+        caller = _s(c.get("caller"), f"calls[{i}].caller")
+        callee = _s(c.get("callee"), f"calls[{i}].callee")
+        if not caller or not callee:
+            sys.exit(f"import error: calls[{i}] needs 'caller' and 'callee'")
+        calls.append((caller, callee,
+                      _s(c.get("context"), f"calls[{i}].context"),
+                      _s(c.get("result_goes"), f"calls[{i}].result_goes")))
+    con = db(a.db)
+    known = set(names) | {r[0] for r in con.execute("SELECT name FROM nodes")}
+    for caller, callee, _, _ in calls:
+        for who in (caller, callee):
+            if who not in known:
+                sys.exit(f"import error: call references unknown node '{who}'"
+                         " (not in batch, not in map) — nothing imported")
+    # ---- one transaction: all of it, or none of it ----
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        for path, kind in files: file_id(con, path, kind)
+        for n in nodes:
+            fid = file_id(con, n["file"]) if n["file"] else None
+            con.execute(
+                "INSERT INTO nodes(name,kind,layer,file_id,class_name,library,inputs,outputs,notes)"
+                " VALUES(?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(name) DO UPDATE SET kind=excluded.kind, layer=excluded.layer,"
+                " file_id=excluded.file_id, class_name=excluded.class_name,"
+                " library=excluded.library, inputs=excluded.inputs,"
+                " outputs=excluded.outputs, notes=excluded.notes",
+                (n["name"], n["kind"], n["layer"], fid, n["class_name"],
+                 n["library"], n["inputs"], n["outputs"], n["notes"]))
+        ids = {r[0]: r[1] for r in con.execute("SELECT name, id FROM nodes")}
+        for caller, callee, context, result_goes in calls:
+            con.execute("INSERT OR IGNORE INTO calls(caller_id,callee_id,context,result_goes)"
+                        " VALUES(?,?,?,?)", (ids[caller], ids[callee], context, result_goes))
+        con.commit()
+    except Exception as e:
+        con.rollback(); sys.exit(f"import error: {e} — batch rolled back, map unchanged")
+    print(f"imported: {len(files)} file(s), {len(nodes)} node(s), {len(calls)} call(s)"
+          " (one transaction)")
 
 def _node(con, name):
     r = con.execute("SELECT n.*, f.path FROM nodes n LEFT JOIN files f ON f.id=n.file_id"
@@ -302,6 +412,7 @@ def main():
         add(nm, fn, (["name"], {}))
     add("chain", cmd_chain, (["name"], {}), (["--depth"], {"type": int, "default": 6}))
     add("check", cmd_check, (["--root"], {"required": True}))
+    add("import", cmd_import, (["--file"], {"required": True}))
     a = p.parse_args(); a.fn(a)
 
 if __name__ == "__main__":

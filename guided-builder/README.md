@@ -23,7 +23,13 @@ build in slices → review → deliver.
   inputs we pass, result we expect — internals never mapped. CLI: init,
   add-file/node/function/external/call, who-calls, chain, impact, and
   `check` (scans code vs map, flags mismatches; external calls must be
-  mapped, their internals are not required in code). Stdlib only; the
+  mapped, their internals are not required in code). Batch registration
+  (2026-12-20, Ahmed approved): `import --file map.json` registers
+  files/nodes/functions/external/calls in ONE SQLite transaction —
+  validated before insert, full rollback on any error, same schema and
+  same information (callers/chains, inputs/outputs), only the
+  registration is batched so large projects stay practical
+  (`test_import.py`). Stdlib only; the
   Scanner adapters so far: Python (AST) and Rust (`fn`/brace scan,
   `target/` excluded, crates as external references); other languages
   plug into the same map.
