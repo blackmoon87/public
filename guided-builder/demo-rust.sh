@@ -2,7 +2,7 @@
 # Same SQLite map, Rust code: proves the map is language-agnostic and the
 # checker now has a Rust adapter (target/ excluded, crate = reference).
 set -e; cd "$(dirname "$0")"
-DB=$(mktemp -u /tmp/codemap-rust-XXXX.db); trap 'rm -f "$DB"' EXIT
+DB=$(mktemp -u /tmp/codemap-rust-XXXX.db); trap 'rm -f "$DB" "$DB-wal" "$DB-shm"' EXIT
 M="python3 codemap.py"
 $M init --db "$DB"
 $M add-function --db "$DB" --name checkout_page --kind page --file src/main.rs --layer frontend --inputs "cart_id:i64, address:String" --outputs "html:String"
