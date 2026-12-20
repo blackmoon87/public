@@ -30,6 +30,20 @@ SQLite map itself, in the same step, and continues without asking.
 The map stays truthful; the work is not strangled. When unsure which
 side a change falls on, treat it as plan-changing and ask.
 
+**Size the gates to the project — never shrink a big one.** At Gate 1
+the agent declares the size, in one line, and the user can correct it:
+- **Small** (one user, no login, no money, no personal data, one or
+  two files): Gates 1–3 merge into one short `BRIEF.md` + `PLAN.md`
+  pass, the map is batch-imported once, build is one or two slices,
+  Gate 5/6 stay as written. The map and the review never disappear —
+  only the ceremony around them gets lighter.
+- **Anything else** — login/roles, money or stock, personal data,
+  several screens/branches/users, external services, or "we will grow
+  it later": full gates, no merging, however simple it looks today.
+  A large project is never harmed by the small-project path because
+  it never takes it; when a small project grows into any item above,
+  it is re-declared and the full gates apply from that slice on.
+
 ## Gate 1 — What and for whom
 Ask: What does it do, in one sentence? Who uses it? What is the one
 thing it must do well?
@@ -124,7 +138,10 @@ external reference (its internals are not checked, only that we call
 it as mapped), inputs/outputs match, no orphan functions
 (pages/entry points excepted). The agent does this review itself
 against its own map; `codemap.py check` is an optional audit aid
-where a scanner adapter exists, not a requirement. Then check
+where a scanner adapter exists, not a requirement. Its default run
+does not flag test-file functions or entry points (main, pages,
+framework handlers) — known false alarms; real orphans still flag,
+and `check --strict` lists everything for a raw audit. Then check
 the result against `BRIEF.md` and `PLAN.md`, item by item.
 Report: done / missing / different, honestly. Fix gaps or get the
 user to accept them in writing.

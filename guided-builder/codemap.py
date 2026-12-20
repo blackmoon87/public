@@ -32,6 +32,9 @@ Stdlib only. Usage:
   codemap.py chain         --db map.db checkout_page [--depth 6]
   codemap.py impact        --db map.db save_order      # everything affected if it changes
   codemap.py check         --db map.db --root sample/  # scan code vs map, flag mismatches
+                           # test files and entry points (main, pages,
+                           # framework handlers) are not false alarms;
+                           # --strict flags them too (old behaviour).
 
 The schema and CLI are language-neutral. `check` ships scanner adapters
 for Python (AST) and Rust (fn/brace scan); other languages get their own
@@ -350,8 +353,32 @@ def scan_code(root):
     found.update(scan_rust(root))
     return found
 
+ENTRY_NAMES = {"main", "log_message"}  # program start / framework override
+ENTRY_PREFIXES = ("do_",)             # do_GET, do_POST, ... framework handlers
+ENTRY_KINDS = {"page", "controller", "entry"}
+
+def _is_test_file(path):
+    parts = path.replace("\\", "/").split("/")
+    base = parts[-1]
+    return ("tests" in parts[:-1] or base.startswith("test_")
+            or base.endswith(("_test.py", "_test.rs")))
+
+def _is_entry(name, mapped_row):
+    return (name in ENTRY_NAMES or name.startswith(ENTRY_PREFIXES)
+            or (mapped_row is not None and mapped_row["kind"] in ENTRY_KINDS))
+
 def cmd_check(a):
+    """Map vs code. By default two known false alarms are not problems:
+    functions that live only in test files (tests exercise the map, they
+    are not part of it) and entry points with no caller by design
+    (main, pages/controllers, framework handlers like do_GET).
+    Everything else still flags — a real orphan in a huge project is
+    still an orphan. --strict restores flagging tests/entry points too,
+    for audits that want the raw list."""
+    strict = getattr(a, "strict", False)
     con = db(a.db); code = scan_code(a.root); problems = []
+    if not strict:
+        code = {n: i for n, i in code.items() if not _is_test_file(i["file"])}
     mapped = {r["name"]: r for r in con.execute(
         "SELECT n.*, f.path FROM nodes n LEFT JOIN files f ON f.id=n.file_id")}
     external = {n for n, m in mapped.items() if m["kind"] == "external"}
@@ -374,10 +401,13 @@ def cmd_check(a):
                 problems.append(f"MAP CALL MISSING IN CODE: {name} -> {callee}")
     # External references have no internals in our code — never required.
     for name in sorted(set(mapped) - set(code) - external):
+        if not strict and mapped[name]["path"] and _is_test_file(mapped[name]["path"]):
+            continue
         problems.append(f"IN MAP, NOT IN CODE: {name} — planned but not built, or deleted")
     for name, m in sorted(mapped.items()):
         callers = con.execute("SELECT COUNT(*) FROM calls WHERE callee_id=?", (m["id"],)).fetchone()[0]
-        if callers == 0 and name in code and m["kind"] == "function":
+        if callers == 0 and name in code and m["kind"] == "function" \
+                and (strict or not _is_entry(name, m)):
             problems.append(f"ORPHAN: {name} has no caller in the map (entry point? mark it)")
     if problems:
         print(f"{len(problems)} mismatch(es):"); [print("  ✗", p) for p in problems]
@@ -411,7 +441,9 @@ def main():
     for nm, fn in (("who-calls", cmd_who_calls), ("impact", cmd_impact)):
         add(nm, fn, (["name"], {}))
     add("chain", cmd_chain, (["name"], {}), (["--depth"], {"type": int, "default": 6}))
-    add("check", cmd_check, (["--root"], {"required": True}))
+    add("check", cmd_check, (["--root"], {"required": True}),
+        (["--strict"], {"action": "store_true",
+                        "help": "also flag test-file functions and entry points"}))
     add("import", cmd_import, (["--file"], {"required": True}))
     a = p.parse_args(); a.fn(a)
 

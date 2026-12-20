@@ -29,7 +29,13 @@ build in slices → review → deliver.
   validated before insert, full rollback on any error, same schema and
   same information (callers/chains, inputs/outputs), only the
   registration is batched so large projects stay practical
-  (`test_import.py`). Stdlib only; the
+  (`test_import.py`). Checker noise cut (2026-12-20 mini-test):
+  default `check` ignores test-file functions and entry points
+  (main, pages, framework handlers) — real orphans/unmapped code
+  still flag at any size; `check --strict` lists everything
+  (`test_check.py`). PROCEDURE sizes the gates: small projects merge
+  Gates 1–3, anything with login/money/data/scale takes full gates.
+  Stdlib only; the
   Scanner adapters so far: Python (AST) and Rust (`fn`/brace scan,
   `target/` excluded, crates as external references); other languages
   plug into the same map.
